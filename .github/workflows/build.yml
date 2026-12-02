@@ -105,10 +105,30 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.event.release.tag_name }}
         run: |
-          existing="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
-          if printf '%s\n' "$existing" | grep -Fxq 'kstuff.elf' || \
-             printf '%s\n' "$existing" | grep -Fxq 'kstuff.elf.sha256'; then
-            echo "ERROR: release $TAG already has kstuff.elf or kstuff.elf.sha256; refusing to overwrite published assets." >&2
-            exit 1
+          assets_json="$(gh release view "$TAG" --json assets)"
+          to_upload=()
+          for name in kstuff.elf kstuff.elf.sha256; do
+            local_path="dist/$name"
+            local_digest="sha256:$(sha256sum "$local_path" | awk '{print $1}')"
+            remote_info="$(printf '%s' "$assets_json" | python3 -c '
+          import json, sys
+          target = sys.argv[1]
+          data = json.load(sys.stdin)
+          for asset in data.get("assets", []):
+              if asset.get("name") == target:
+                  print("FOUND:" + (asset.get("digest") or ""))
+                  sys.exit(0)
+          print("MISSING")
+          ' "$name")"
+            if [ "$remote_info" = "MISSING" ]; then
+              to_upload+=("$local_path")
+            elif [ "$remote_info" = "FOUND:$local_digest" ]; then
+              echo "Asset $name already present on release $TAG with matching digest; skipping."
+            else
+              echo "ERROR: release $TAG already has $name with mismatched/unknown digest ($remote_info vs $local_digest); refusing to overwrite." >&2
+              exit 1
+            fi
+          done
+          if [ "${#to_upload[@]}" -gt 0 ]; then
+            gh release upload "$TAG" "${to_upload[@]}"
           fi
-          gh release upload "$TAG" dist/kstuff.elf dist/kstuff.elf.sha256

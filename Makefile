@@ -237,9 +237,14 @@ $(BEARSSL_LIB): $(BEARSSL_DEPS) | modules
 	    o="$(BEARSSL)/build/obj/$${f#$(BEARSSL)/src/}"; o="$${o%.c}.o"; \
 	    mkdir -p "$$(dirname "$$o")"; \
 	    if [ "$$force" -eq 1 ] || [ ! -f "$$o" ] || [ "$$f" -nt "$$o" ]; then \
-	      $(BEARSSL_CC) -W -Wall -Os -fPIC -I"$(BEARSSL)/src" -I"$(BEARSSL)/inc" -c -o "$$o" "$$f" || { \
+	      tmp_o="$$o.tmp.$$$$"; \
+	      rm -f "$$tmp_o"; \
+	      if $(BEARSSL_CC) -W -Wall -Os -fPIC -I"$(BEARSSL)/src" -I"$(BEARSSL)/inc" -c -o "$$tmp_o" "$$f"; then \
+	        mv -f "$$tmp_o" "$$o"; \
+	      else \
+	        rm -f "$$tmp_o"; \
 	        printf "bearssl: failed to compile %s\n" "$$f"; exit 1; \
-	      }; \
+	      fi; \
 	    fi; \
 	  done' sh "$$force_rebuild" {} +
 	@set -e; \
@@ -267,7 +272,7 @@ ISAL_OBJS := $(ISAL_OBJDIR)/isa_l_crypto_ps5_minimal.o \
              $(ISAL_OBJDIR)/isa_l_crypto_ps5_sha256_zen2.o \
              $(ISAL_OBJDIR)/sha256_ni_x1.o
 
-$(ISAL_OBJDIR):
+$(ISAL_OBJDIR): | modules
 	mkdir -p $@
 
 $(ISAL_OBJDIR)/isa_l_crypto_ps5_minimal.o: $(MODULE)/isa_l_crypto_ps5_minimal.c | $(ISAL_OBJDIR) modules

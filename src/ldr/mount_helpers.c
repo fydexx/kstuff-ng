@@ -86,7 +86,8 @@ struct pending_detach_entry {
     char path[MAX_PATH];
 };
 
-static struct pending_detach_entry g_pending_detaches[16];
+static struct pending_detach_entry* g_pending_detaches;
+static size_t g_pending_detach_cap;
 
 static int detach_backing_device(int lvd, int32_t unit) {
     int fd = open(lvd ? "/dev/lvdctl" : "/dev/mdctl", O_RDWR);
@@ -109,28 +110,39 @@ static int detach_backing_device(int lvd, int32_t unit) {
 }
 
 static struct pending_detach_entry* find_pending_detach(const char* path) {
-    for (size_t i = 0; i < sizeof(g_pending_detaches) / sizeof(g_pending_detaches[0]); ++i) {
+    for (size_t i = 0; i < g_pending_detach_cap; ++i) {
         if (g_pending_detaches[i].active && strcmp(g_pending_detaches[i].path, path) == 0)
             return &g_pending_detaches[i];
     }
     return NULL;
 }
 
-static void record_pending_detach(const char* path, int lvd, int32_t unit) {
-    struct pending_detach_entry* slot = find_pending_detach(path);
-    if (!slot) {
-        for (size_t i = 0; i < sizeof(g_pending_detaches) / sizeof(g_pending_detaches[0]); ++i) {
-            if (!g_pending_detaches[i].active) {
-                slot = &g_pending_detaches[i];
-                break;
-            }
-        }
+static struct pending_detach_entry* reserve_pending_detach_slot(const char* path) {
+    if (strlen(path) >= MAX_PATH) {
+        errno = ENAMETOOLONG;
+        return NULL;
     }
-    if (!slot || strlen(path) >= sizeof(slot->path)) return;
-    slot->active = 1;
-    slot->lvd = lvd;
-    slot->unit = unit;
-    strcpy(slot->path, path);
+    struct pending_detach_entry* slot = find_pending_detach(path);
+    if (slot) return slot;
+    for (size_t i = 0; i < g_pending_detach_cap; ++i) {
+        if (!g_pending_detaches[i].active)
+            return &g_pending_detaches[i];
+    }
+    size_t new_cap = g_pending_detach_cap ? g_pending_detach_cap * 2 : 16;
+    if (new_cap < g_pending_detach_cap ||
+        new_cap > SIZE_MAX / sizeof(*g_pending_detaches)) {
+        errno = ENOMEM;
+        return NULL;
+    }
+    struct pending_detach_entry* grown =
+        realloc(g_pending_detaches, new_cap * sizeof(*g_pending_detaches));
+    if (!grown) return NULL;
+    memset(grown + g_pending_detach_cap, 0,
+           (new_cap - g_pending_detach_cap) * sizeof(*grown));
+    g_pending_detaches = grown;
+    slot = &g_pending_detaches[g_pending_detach_cap];
+    g_pending_detach_cap = new_cap;
+    return slot;
 }
 
 int unmount_image(const char* path, const char* fstype) {
@@ -164,7 +176,10 @@ int unmount_image(const char* path, const char* fstype) {
         }
     }
     int fd = -1;
+    struct pending_detach_entry* detach_slot = NULL;
     if (lvd || md) {
+        detach_slot = reserve_pending_detach_slot(path);
+        if (!detach_slot) return -1;
         fd = open(lvd ? "/dev/lvdctl" : "/dev/mdctl", O_RDWR);
         if (fd < 0) return -1;
     }
@@ -189,10 +204,12 @@ int unmount_image(const char* path, const char* fstype) {
     int error = errno;
     close(fd);
     if (result != 0) {
-        record_pending_detach(path, lvd, (int32_t)unit);
+        detach_slot->active = 1;
+        detach_slot->lvd = lvd;
+        detach_slot->unit = (int32_t)unit;
+        strcpy(detach_slot->path, path);
     } else {
-        struct pending_detach_entry* pending = find_pending_detach(path);
-        if (pending) pending->active = 0;
+        detach_slot->active = 0;
     }
     errno = error;
     return result;

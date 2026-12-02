@@ -41,18 +41,32 @@ static DIR *open_directory_at(int parent, const char *path) {
     return dir;
 }
 
-static int open_temp_sibling(const char *dst, mode_t mode, char tmp_path[PATH_MAX]) {
+static int open_temp_sibling(const char *dst, char tmp_path[PATH_MAX]) {
     static unsigned int counter;
     pid_t pid = getpid();
+    const char *slash = strrchr(dst, '/');
+    size_t dir_len = 0;
+    const char *dir_prefix = "";
+    const char *sep = "";
+    if (slash) {
+        if (slash == dst) {
+            dir_prefix = "/";
+            dir_len = 1;
+        } else {
+            dir_prefix = dst;
+            dir_len = (size_t)(slash - dst);
+            sep = "/";
+        }
+    }
     for (unsigned int attempt = 0; attempt < 256; ++attempt) {
         unsigned int seq = ++counter;
-        int n = snprintf(tmp_path, PATH_MAX, "%s.tmp.%ld.%u",
-                         dst, (long)pid, seq);
+        int n = snprintf(tmp_path, PATH_MAX, "%.*s%s.kstuff.tmp.%ld.%u",
+                         (int)dir_len, dir_prefix, sep, (long)pid, seq);
         if (n < 0 || (size_t)n >= PATH_MAX) {
             errno = ENAMETOOLONG;
             return -1;
         }
-        int fd = open(tmp_path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_NONBLOCK, mode);
+        int fd = open(tmp_path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_NONBLOCK, 0600);
         if (fd >= 0) return fd;
         if (errno != EEXIST) return -1;
     }
@@ -66,6 +80,7 @@ int copy_file(const char *src, const char *dst) {
     char tmp_path[PATH_MAX];
     int has_tmp = 0;
     struct stat source, target;
+    mode_t final_mode;
     int fd_in = open(src, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
     if (fd_in < 0) return -1;
     if (fstat(fd_in, &source) != 0) goto out;
@@ -79,12 +94,15 @@ int copy_file(const char *src, const char *dst) {
             errno = EINVAL;
             goto out;
         }
-    } else if (errno != ENOENT) {
+        final_mode = target.st_mode & 0777;
+    } else if (errno == ENOENT) {
+        final_mode = (source.st_mode & 0777) | 0600;
+    } else {
         goto out;
     }
     buffer = malloc(COPY_BUFFER_SIZE);
     if (!buffer) goto out;
-    fd_out = open_temp_sibling(dst, (source.st_mode & 0777) | 0600, tmp_path);
+    fd_out = open_temp_sibling(dst, tmp_path);
     if (fd_out < 0) goto out;
     has_tmp = 1;
 
@@ -108,6 +126,7 @@ int copy_file(const char *src, const char *dst) {
         }
         remaining -= count;
     }
+    if (fchmod(fd_out, final_mode) != 0) goto out;
     if (close(fd_out) != 0) {
         fd_out = -1;
         goto out;

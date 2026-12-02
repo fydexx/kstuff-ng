@@ -3,6 +3,7 @@
 #include <pthread.h>
 #include <unistd.h>
 #include <ps5/payload.h>
+#include <ps5/kernel.h>
 #include <ps5/klog.h>
 
 #include "../include/r0gdb-bootstrap.h"
@@ -27,6 +28,13 @@ int main(void)
     }
     klog_printf("kstuff-ng: args ok rwpair=%d/%d kpipe=%p\n",
                 args->rwpair[0], args->rwpair[1], (void*)args->kpipe_addr);
+
+    uint32_t fw = kernel_get_fw_version() >> 16;
+    if(fw != 0x1360U)
+    {
+        klog_printf("kstuff-ng: unsupported firmware 0x%04x (13.60-only build)\n", fw);
+        return 1;
+    }
 
     struct r0gdb_bootstrap bootstrap;
     bootstrap.magic = R0GDB_BOOTSTRAP_MAGIC;
@@ -94,5 +102,5 @@ int main(void)
 
     /* The SDK unloads payload code when main returns. Both workers live here. */
     for(;;)
-        sleep(1);
+        sleep(3600);
 }

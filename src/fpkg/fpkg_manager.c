@@ -4,7 +4,6 @@
 #include <ps5/klog.h>
 #include "fpkg_patch.h"
 #include "fpkg_msgbuf_backend.h"
-#include "fpkg_write_backend.h"
 
 #include <errno.h>
 #include <pthread.h>
@@ -12,7 +11,6 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
-#include <time.h>
 #include <unistd.h>
 
 #include <ps5/kernel.h>
@@ -26,7 +24,6 @@
 #define EVENT_FLAG_WAITMODE_OR  2U
 #define EVENT_FLAG_ALL_BITS     UINT64_MAX
 #define POWER_POLL_INTERVAL_US  100000U
-#define FPKG_GROUPED_WRITE_LIMIT 5U
 #define FPKG_RESUME_EVENT_ENTRY_LIMIT 1024U
 #define FPKG_SLEEP_SECURITY_FLAG 0x04U
 
@@ -567,93 +564,11 @@ static int install_msgbuf(uint32_t firmware)
                                 FPKG_PATCH_INSTALL, 1);
 }
 
-static int install_a53_write(struct fpkg_patch_transport *transport,
-                             uint32_t firmware, enum fpkg_target_type target)
-{
-    struct timespec started, finished;
-
-    if(fpkg_write_enable(transport, firmware, target))
-        return install_stage_failed("enable A53 WRITE_MEMORY worker", -1);
-    a53_transport_reset_stats();
-    int timed = clock_gettime(CLOCK_MONOTONIC, &started) == 0;
-    int result = fpkg_patch_run_target(transport, firmware, target,
-                                      FPKG_PATCH_INSTALL, 1);
-    if(timed && clock_gettime(CLOCK_MONOTONIC, &finished) == 0)
-    {
-        int64_t elapsed_ns =
-            (int64_t)(finished.tv_sec - started.tv_sec) * 1000000000LL +
-            (int64_t)(finished.tv_nsec - started.tv_nsec);
-        uint64_t elapsed_us = elapsed_ns > 0 ? (uint64_t)elapsed_ns / 1000 : 0;
-        uint64_t transactions = transport->transaction_count
-            ? transport->transaction_count(transport->context) : 0;
-        klog_printf("kstuff-ng: fpkg: A53 WRITE result=%d elapsed_us=%lu requests=%lu\n",
-               result, (unsigned long)elapsed_us,
-               (unsigned long)transactions);
-    }
-    return result;
-}
-
-static int install_sdbgp(uint32_t system_firmware)
-{
-    char version[160];
-    struct fpkg_patch_transport transport;
-    enum fpkg_target_type local_target = FPKG_TARGET_ANY;
-    if(system_firmware <= 0x11400000U &&
-       detect_console_target(&local_target))
-        return -1;
-    const int direct_write = local_target == FPKG_TARGET_RETAIL;
-    const struct a53_transport_options options = {
-        .persistent = 1,
-        .batch = 1,
-        .mixed_io = 1,
-        .target = local_target,
-    };
-
-    if(a53_transport_initialize(&options))
-        return install_stage_failed("initialize grouped SDBGP transport",
-                                    -1);
-    uint32_t firmware = system_firmware;
-    enum fpkg_target_type target = local_target;
-    if(!direct_write)
-    {
-        if(a53_transport_get_version(version, sizeof(version)))
-            return install_stage_failed("read A53 firmware identity", -1);
-        uint32_t a53_firmware = a53_transport_parse_release(version);
-        firmware = a53_firmware ? a53_firmware : system_firmware;
-        target = fpkg_patch_parse_target(version);
-        if(a53_firmware && a53_firmware != system_firmware)
-        {
-            klog_printf("kstuff-ng: fpkg: [!] A53/system firmware mismatch: A53=0x%08x system=0x%08x\n",
-                   a53_firmware, system_firmware);
-            return -1;
-        }
-    }
-    if(!fpkg_patch_target_supported(firmware, target))
-    {
-        klog_printf("kstuff-ng: fpkg: [!] no SDBGP FPKG profile for firmware 0x%08x target %s\n",
-               firmware, fpkg_patch_target_name(target));
-        return -1;
-    }
-    a53_transport_reset_stats();
-    a53_transport_make_fpkg(&transport, 1, firmware);
-    transport.quiet_mode = 1;
-    if(!transport.publish_code)
-        return install_stage_failed(
-            "validate cross-core SDBGP publication layout", -1);
-    if(firmware <= 0x11400000U)
-        return install_a53_write(&transport, firmware, target);
-    if(a53_transport_enable_grouped_fpkg(
-            &transport, FPKG_GROUPED_WRITE_LIMIT))
-        return install_stage_failed("enable grouped FPKG transport", -1);
-    return fpkg_patch_run_target(&transport, firmware, target,
-                                FPKG_PATCH_INSTALL, 1);
-}
-
 static int install_patch(void)
 {
     uint32_t firmware = kernel_get_fw_version() & 0xffff0000U;
 
-    if(!fpkg_patch_firmware_supported(firmware))
+    if(firmware != 0x13600000U || !fpkg_patch_firmware_supported(firmware))
     {
         klog_printf("kstuff-ng: fpkg: [!] FPKG patch does not support system firmware 0x%08x\n",
                firmware);
@@ -661,8 +576,7 @@ static int install_patch(void)
     }
     if(g_fpkg_reboot_required)
         return FPKG_PATCH_REBOOT_REQUIRED;
-    int result = firmware < 0x11600000U
-               ? install_sdbgp(firmware) : install_msgbuf(firmware);
+    int result = install_msgbuf(firmware);
     if(result == FPKG_PATCH_REBOOT_REQUIRED)
         g_fpkg_reboot_required = 1;
     return result;

@@ -5,7 +5,7 @@ include $(PS5_PAYLOAD_SDK)/toolchain/prospero.mk
 .DEFAULT_GOAL := all
 .DELETE_ON_ERROR:
 
-CFLAGS += -Wall -Werror -Os -g0
+CFLAGS += -Wall -Werror -Os -g0 -ffunction-sections -fdata-sections -fno-stack-protector
 # Emit header/.inc dependencies so edits to included files rebuild their
 # consumers. Without this, editing e.g. src/fpkg/fpkg_profiles.inc silently
 # leaves a stale object linked into kstuff.elf.
@@ -43,8 +43,6 @@ FREESTANDING := src/r0run.o src/core/shellcore_hooks/fpkg_mount_blob.o src/core/
 FPKG_BUILD := build/fpkg
 FPKG_MSGBUF_IMAGES := $(FPKG_BUILD)/fpkg_bootstrap_worker.bin
 FPKG_EMBED_OBJ := $(FPKG_BUILD)/fpkg_msgbuf_embed.o
-FPKG_WRITE_IMAGES := $(FPKG_BUILD)/fpkg_bootstrap_worker.bin
-FPKG_WRITE_OBJ := $(FPKG_BUILD)/fpkg_write_embed.o
 
 YASM   ?= yasm
 NASM   ?= nasm
@@ -70,8 +68,8 @@ LDLIBS := -lkernel \
 
 all: kstuff.elf
 
-kstuff.elf: $(OBJS) $(FREESTANDING) $(FPKG_EMBED_OBJ) $(FPKG_WRITE_OBJ) Makefile
-	$(CC) -o $@ $(OBJS) $(FREESTANDING) $(FPKG_EMBED_OBJ) $(FPKG_WRITE_OBJ) $(LDLIBS) -Wl,-s
+kstuff.elf: $(OBJS) $(FREESTANDING) $(FPKG_EMBED_OBJ) Makefile
+	$(CC) -o $@ $(OBJS) $(FREESTANDING) $(FPKG_EMBED_OBJ) $(LDLIBS) -Wl,-s -Wl,--gc-sections -Wl,-z,nostart-stop-gc
 
 %.o: %.c $(BUILD_CONFIG)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
@@ -86,10 +84,12 @@ src/structs.inc: src/structs-ps5.inc
 	cp $< $@
 
 src/kelf.o: src/kelf.asm src/structs.inc
-	$(YASM) -f elf64 -g dwarf2 $< -o $@
+	$(YASM) -f elf64 $< -o $@
 
 src/kelf: src/kelf.o
-	$(HOSTCC) -nostdlib -shared $< -o $@
+	$(HOSTCC) -nostdlib -shared $< -o $@.unstripped
+	$(HOSTOBJCOPY) --strip-all $@.unstripped $@
+	rm -f $@.unstripped
 
 src/blob_embed.o: src/blob_embed.c src/kelf src/uelf/uelf.bin $(BUILD_CONFIG)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
@@ -122,9 +122,6 @@ $(FPKG_BUILD)/fpkg_bootstrap_worker.bin: src/fpkg/fpkg_bootstrap_worker.S src/fp
 	$(FPKG_A53_LD) --target=aarch64-none-elf -Wl,-e,fpkg_write_blob_start -Wl,-Ttext,0 -nostdlib -o $(FPKG_BUILD)/fpkg_bootstrap_worker.elf $(FPKG_BUILD)/fpkg_bootstrap_worker.o
 	$(FPKG_A53_OBJCOPY) -O binary --only-section=.text $(FPKG_BUILD)/fpkg_bootstrap_worker.elf $@
 	@test $$(wc -c < $@) -eq 912
-
-$(FPKG_WRITE_OBJ): src/fpkg/fpkg_write_embed.S $(FPKG_WRITE_IMAGES) $(BUILD_CONFIG) | $(FPKG_BUILD)
-	$(CC) $(CPPFLAGS) -DFPKG_BUILD_OUT=$(FPKG_BUILD) -c $< -o $@
 
 # ---------------------------------------------------------------------------
 # External modules (auto-download if missing)
@@ -176,7 +173,7 @@ modules:
 	exit $$rc
 
 BEARSSL_LIB := $(BEARSSL)/build/libbearssl.a
-BEARSSL_CC  := $(HOSTCC) -nostdlib -nostdinc -isystem $(BSD_HDRS) -O3 -march=znver2 -g \
+BEARSSL_CC  := $(HOSTCC) -nostdlib -nostdinc -isystem $(BSD_HDRS) -O3 -march=znver2 -mgeneral-regs-only -g \
                 -ffreestanding -ffunction-sections -fdata-sections -fvisibility=hidden \
                 -include "$(abspath $(MODULE)/overrides.h)"
 
@@ -258,7 +255,7 @@ src/core/end_shim.o: src/core/end_shim.S $(BUILD_CONFIG)
 clean:
 	rm -f $(OBJS) $(FREESTANDING) kstuff.elf
 	find src build -name '*.d' -delete 2>/dev/null || true
-	rm -f src/kelf src/kelf.o src/core/shellcore_hooks/fpkg_mount.bin src/core/shellcore_hooks/fpkg_resume.bin src/structs.inc
+	rm -f src/kelf src/kelf.unstripped src/kelf.o src/core/shellcore_hooks/fpkg_mount.bin src/core/shellcore_hooks/fpkg_resume.bin src/structs.inc
 	rm -f src/uelf/uelf src/uelf/uelf.bin src/uelf/crt.o
 	rm -f $(BUILD_CONFIG)
 	rm -rf $(FPKG_BUILD)

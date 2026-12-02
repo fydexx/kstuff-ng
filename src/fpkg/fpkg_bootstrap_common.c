@@ -1,5 +1,4 @@
 #include "fpkg_bootstrap_common.h"
-#include "fpkg_write_layout.h"
 
 #include <string.h>
 
@@ -96,9 +95,7 @@ int fpkg_bootstrap_result_valid(const struct fpkg_bootstrap_result *result,
         return 0;
     switch (mode) {
     case FPKG_BOOTSTRAP_WRITE_TABLE:
-        return result->restored == 1 && result->verified == count &&
-            result->status == 0 &&
-            result->publications == FPKG_WRITE_PUBLICATIONS;
+        return 0;
     case FPKG_BOOTSTRAP_MSGBUF_TABLE:
         return result->status == 0 && result->verified == count &&
                result->restored == 1 && result->publications == 4;

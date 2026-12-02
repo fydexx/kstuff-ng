@@ -149,7 +149,7 @@ static void* kmalloc(size_t sz)
  */
 #define GDT(i) (offsets.gdt_array+0x68*(i))
 #define TSS(i) (offsets.tss_array+0x68*(i))
-#define PCPU(i, fwver) ((fwver >= 0x700) ? (offsets.pcpu_array+0x980*(i)) : (offsets.pcpu_array+0x900*(i)))
+#define PCPU(i, fwver) (offsets.pcpu_array+0x980*(i))
 
 size_t virt2file(uint64_t* phdr, uint16_t phnum, uintptr_t addr)
 {
@@ -563,84 +563,8 @@ struct shellcore_patch
     size_t sz;
 };
 
-/*
- * TODO(FW_PORT): add shellcore_patches/<major>_<minor>.h here after deriving
- * every patch from that exact SceShellCore build.  Patch offsets are relative
- * to the module image; verify original bytes and the retail/testkit/devkit
- * variants before enabling the firmware.
- */
-#include "shellcore_patches/1_00.h"
-#include "shellcore_patches/1_01.h"
-#include "shellcore_patches/1_02.h"
-#include "shellcore_patches/1_05.h"
-#include "shellcore_patches/1_10.h"
-#include "shellcore_patches/1_11.h"
-#include "shellcore_patches/1_12.h"
-#include "shellcore_patches/1_13.h"
-#include "shellcore_patches/1_14.h"
-#include "shellcore_patches/2_00.h"
-#include "shellcore_patches/2_20.h"
-#include "shellcore_patches/2_25.h"
-#include "shellcore_patches/2_26.h"
-#include "shellcore_patches/2_30.h"
-#include "shellcore_patches/2_50.h"
-#include "shellcore_patches/2_70.h"
-#include "shellcore_patches/3_00.h"
-#include "shellcore_patches/3_10.h"
-#include "shellcore_patches/3_20.h"
-#include "shellcore_patches/3_21.h"
-#include "shellcore_patches/4_00.h"
-#include "shellcore_patches/4_02.h"
-#include "shellcore_patches/4_03.h"
-#include "shellcore_patches/4_50.h"
-#include "shellcore_patches/4_51.h"
-#include "shellcore_patches/5_00.h"
-#include "shellcore_patches/5_02.h"
-#include "shellcore_patches/5_10.h"
-#include "shellcore_patches/5_50.h"
-#include "shellcore_patches/6_00.h"
-#include "shellcore_patches/6_02.h"
-#include "shellcore_patches/6_50.h"
-#include "shellcore_patches/7_00.h"
-#include "shellcore_patches/7_01.h"
-#include "shellcore_patches/7_20.h"
-#include "shellcore_patches/7_40.h"
-#include "shellcore_patches/7_60.h"
-#include "shellcore_patches/7_61.h"
-#include "shellcore_patches/8_00.h"
-#include "shellcore_patches/8_20.h"
-#include "shellcore_patches/8_40.h"
-#include "shellcore_patches/8_60.h"
-#include "shellcore_patches/9_05.h"
-#include "shellcore_patches/9_00.h"
-#include "shellcore_patches/9_20.h"
-#include "shellcore_patches/9_40.h"
-#include "shellcore_patches/9_60.h"
-#include "shellcore_patches/10_00.h"
-#include "shellcore_patches/10_01.h"
-#include "shellcore_patches/10_20.h"
-#include "shellcore_patches/10_40.h"
-#include "shellcore_patches/10_60.h"
-#include "shellcore_patches/11_00.h"
-#include "shellcore_patches/11_20.h"
-#include "shellcore_patches/11_40.h"
-#include "shellcore_patches/11_60.h"
-#include "shellcore_patches/12_00.h"
-#include "shellcore_patches/12_02.h"
-#include "shellcore_patches/12_20.h"
-#include "shellcore_patches/12_40.h"
-#include "shellcore_patches/12_60.h"
-#include "shellcore_patches/12_70.h"
-#include "shellcore_patches/13_00.h"
-#include "shellcore_patches/13_20.h"
-#include "shellcore_patches/13_40.h"
-#include "shellcore_patches/13_42.h"
+/* 13.60-only SceShellCore patch tables (retail/testkit/devkit). */
 #include "shellcore_patches/13_60.h"
-#include "shellcore_patches/14_00.h"
-#include "shellcore_patches/14_10.h"
-#include "shellcore_patches/14_20.h"
-#include "shellcore_patches/14_22.h"
-#include "shellcore_patches/14_23.h"
 
 extern char _start[];
 
@@ -1381,79 +1305,7 @@ enum kit_type kit = get_kit_type();
     struct shellcore_patch* patches;
     switch(ver)
     {
-    /* TODO(FW_PORT): add FW(<version>) after including its verified table. */
-    FW(100);
-    FW(101);
-    FW(102);
-    FW(105);
-    FW(110);
-    FW(111);
-    FW(112);
-    FW(113);
-    FW(114);
-    FW(200);
-    FW(220);
-    FW(225);
-    FW(226);
-    FW(230);
-    FW(250);
-    FW(270);
-    FW(300);
-    FW(310);
-    FW(320);
-    FW(321);
-    FW(400);
-    FW(402);
-    FW(403);
-    FW(450);
-    FW(451);
-    FW(500);
-    FW(502);
-    FW(510);
-    FW(550);
-    FW(600);
-    FW(602);
-    FW(650);
-    FW(700);
-    FW(701);
-    FW(720);
-    FW(740);
-    FW(760);
-    FW(761);
-    FW(800);
-    FW(820);
-    FW(840);
-    FW(860);
-    FW(900);
-    FW(905);
-    FW(920);
-    FW(940);
-    FW(960);
-    FW(1000);
-    FW(1001);
-    FW(1020);
-    FW(1040);
-    FW(1060);
-    FW(1100);
-    FW(1120);
-    FW(1140);
-    FW(1160);
-    FW(1200);
-    FW(1202);
-    FW(1220);
-    FW(1240);
-    FW(1260);
-    FW(1270);
-    FW(1300);
-    FW(1320);
-    FW(1340);
-    FW(1342);
     FW(1360);
-    FW(1400);
-    FW(1410);
-	FW(1420);
-	FW(1422);
-	FW(1423);
 
     default:
         *n_patches = 1;
@@ -1467,7 +1319,6 @@ enum kit_type kit = get_kit_type();
 static int scan_and_patch_sbl_deact_expired2(
     int pid, uint64_t shellcore_base, uint64_t dmap, uint64_t cr3)
 {
-	uint64_t fwver = r0gdb_get_fw_version() >> 16;
     const size_t CHUNK = 64 * 1024, OVERLAP = 128;
     unsigned char* buf = mmap(0, CHUNK + OVERLAP, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
     if (buf == MAP_FAILED) return -1;
@@ -1485,27 +1336,16 @@ static int scan_and_patch_sbl_deact_expired2(
             for (size_t j = (i > 96 ? i - 96 : 0); j < i; j++) {
                 if (buf[j] != 0xE8) continue;
 
-                if (fwver < 0x1300) {
-
-                    if (buf[j+5] == 0x85 && buf[j+6] == 0xC0 &&
-                        (buf[j+7] == 0x74 || (buf[j+7] == 0x0F && buf[j+8] == 0x84)))
+                for (size_t k = 5; k < 24 && j + k + 2 < i; k++) {
+                    if (buf[j+k] == 0x85 && buf[j+k+1] == 0xC0 &&
+                        (buf[j+k+2] == 0x74 ||
+                         (buf[j+k+2] == 0x0F && buf[j+k+3] == 0x84)))
                     {
-                        target = shellcore_base + off + j + 5;
+                        target = shellcore_base + off + j + k;
                         break;
                     }
-                } else {
-
-                    for (size_t k = 5; k < 24 && j + k + 2 < i; k++) {
-                        if (buf[j+k] == 0x85 && buf[j+k+1] == 0xC0 &&
-                            (buf[j+k+2] == 0x74 ||
-                             (buf[j+k+2] == 0x0F && buf[j+k+3] == 0x84)))
-                        {
-                            target = shellcore_base + off + j + k;
-                            break;
-                        }
-                    }
-                    if (target) break;
                 }
+                if (target) break;
             }
             if (target) break;
         }
@@ -1664,10 +1504,6 @@ int core_main(void* ds, int a, int b, uintptr_t c, uintptr_t d)
     // retails have the most of these redacted functions, testkits less, devkits even less, presumably "DevKit Intdev" has none
     // the built in offsets are mostly from retail firmwares so for kits we need to find them again
     if (offsets.syscall_cfi_table_jmp_int3 == kdata_base || is_kit) {
-        // kcfi was added at fw 2.00, `r0gdb_find_syscall_cfi_table_jmp_int3_addr` wouldnt work on 1.xx so bail
-        // NOTE: since there is no cfi check, on 1.xx `syscall_cfi_table_jmp_int3` can/should point to any 0xCC byte in kernel .text
-        if (fwver < 0x200)
-            die();
         offsets.syscall_cfi_table_jmp_int3 = r0gdb_find_syscall_cfi_table_jmp_int3_addr();
         if (offsets.syscall_cfi_table_jmp_int3 == 0 || offsets.syscall_cfi_table_jmp_int3 == kdata_base)
             die();
@@ -1989,8 +1825,6 @@ int core_main(void* ds, int a, int b, uintptr_t c, uintptr_t d)
         {
             notify(shellcore_patch_failure ? shellcore_patch_failure
                                            : "failed to patch shellcore");
-            if(fwver == 0x940 && get_kit_type() == KIT_RETAIL)
-                return 1;
         }
     }
 

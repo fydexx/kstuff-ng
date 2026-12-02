@@ -366,8 +366,7 @@ static int find_current_tss_cpu(void)
     uint64_t thread = get_thread();
     if(!thread)
         return -1;
-    uint64_t pcpu_stride = (r0gdb_get_fw_version() >> 16) >= 0x700
-        ? R0GDB_PCPU_STRIDE_7_PLUS : R0GDB_PCPU_STRIDE_OLD;
+    const uint64_t pcpu_stride = R0GDB_PCPU_STRIDE_7_PLUS;
     for(int cpu = 0; cpu < R0GDB_CPU_COUNT; cpu++)
         if(kread8(offsets.pcpu_array + cpu * pcpu_stride) == thread)
             return cpu;
@@ -1758,18 +1757,6 @@ int r0gdb_init(void* ds, int a, int b, uintptr_t c, uintptr_t d)
         victim_pktopts = c;
     }
     kdata_base = d;
-    /*
-     * TODO(FW_PORT): verify what anchor the new elfldr passes and what anchor
-     * was used to produce its prosper0gdb offsets.  Add an explicit firmware
-     * correction here only when those two verified addresses differ.
-     *
-     * The 2.50 elfldr ABI reports the SDK data anchor, while the 2.50
-     * prosper0gdb table was produced relative to the kernel image's older
-     * kdata anchor.  They differ by 0x1010000.  Firmware 3.00+ uses the same
-     * anchor on both sides.
-     */
-    if((r0gdb_get_fw_version() >> 16) <= 0x270)
-        kdata_base -= 0x1010000;
     if(!set_offsets())
     {
         r0gdb_init_with_offsets();

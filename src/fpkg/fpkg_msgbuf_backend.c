@@ -13,23 +13,12 @@
 
 #include "fpkg_msgbuf_code_stock.inc"
 #include "fpkg_msgbuf_restore_stock.inc"
-_Static_assert(sizeof(fpkg_msgbuf_1160_code_stock) ==
-                   MSGBUF_SHARED_BT_PINNED_SIZE &&
-               sizeof(fpkg_msgbuf_1200_code_stock) ==
-                   MSGBUF_SHARED_BT_PINNED_SIZE,
-               "11.60 and 12.x pinned GET_BACKTRACE code size");
 _Static_assert(sizeof(fpkg_msgbuf_13plus_code_stock) ==
                    MSGBUF_SHARED_BT_PINNED_SIZE,
-               "13.00+ pinned GET_BACKTRACE code size");
-_Static_assert(sizeof(fpkg_msgbuf_1200_devkit_code_stock) ==
-                   MSGBUF_SHARED_BT_PINNED_SIZE,
-               "12.00 devkit pinned GET_BACKTRACE code size");
+               "13.60 retail/testkit pinned GET_BACKTRACE code size");
 _Static_assert(sizeof(fpkg_msgbuf_1360_devkit_code_stock) ==
                    MSGBUF_SHARED_BT_PINNED_SIZE,
                "13.60 devkit pinned GET_BACKTRACE code size");
-_Static_assert(sizeof(fpkg_msgbuf_1160_devkit_code_stock) ==
-                   MSGBUF_SHARED_BT_PINNED_SIZE,
-               "11.60 devkit pinned GET_BACKTRACE code size");
 
 extern uint64_t sceKernelReadTsc(void);
 extern const uint8_t fpkg_msgbuf_blob_common_start[];
@@ -116,16 +105,8 @@ static int msgbuf_layout_for(const struct fpkg_msgbuf_address_profile *profile,
     const uint32_t firmware = profile->firmware;
     const enum fpkg_target_type target = profile->target;
     memset(out, 0, sizeof(*out));
-    if ((firmware >= 0x11600000U && firmware <= 0x13600000U) ||
-        firmware == 0x14000000U || firmware == 0x14100000U) {
-        const int fw1160 = firmware == 0x11600000U;
-        const int devkit1160 = fw1160 && target == FPKG_TARGET_DEVKIT;
-        const int devkit1200 = firmware >= 0x12000000U &&
-                               firmware < 0x13000000U &&
-                               target == FPKG_TARGET_DEVKIT;
-        const int devkit13 = firmware >= 0x13000000U &&
-                             firmware <= 0x13600000U &&
-                             target == FPKG_TARGET_DEVKIT;
+    if (firmware == 0x13600000U) {
+        const int devkit = target == FPKG_TARGET_DEVKIT;
         out->worker_va = profile->worker_va;
         out->worker_pa = out->worker_va + 0x87f00000ULL;
         out->handler_va = profile->handler_va;
@@ -134,41 +115,19 @@ static int msgbuf_layout_for(const struct fpkg_msgbuf_address_profile *profile,
         out->response_va = profile->response_va;
         out->dispatch_pa = profile->dispatch_entry_va + 0x87f00018ULL;
         out->publish_pa = out->dispatch_pa - 0x10U;
-        out->publish_size = fw1160 ?
-            MSGBUF_NEW_TABLE_PUBLISH_SIZE_1160 :
-            MSGBUF_NEW_TABLE_PUBLISH_SIZE_1200;
-        {
-            const int aligned = firmware >= 0x12000000U &&
-                                firmware < 0x13000000U;
-            const uint8_t *devkit_code_stock =
-                fpkg_msgbuf_1200_devkit_code_stock;
-            out->table_pa = out->handler_va + 0x87f00000ULL;
-            /* Keep dispatch_pa at the handler field of the SDBGP table.
-             * The pinned code landing is still used for the stock source. */
-            out->upload_size = MSGBUF_SHARED_BT_UPLOAD_SIZE;
-            out->body_size = aligned ? MSGBUF_ALIGNED_BT_BODY_SIZE :
-                                       MSGBUF_SHARED_BT_BODY_SIZE;
-            out->hook_stock_size = aligned ?
-                MSGBUF_1200_BT_HOOK_STOCK_SIZE :
-                MSGBUF_SHARED_BT_HOOK_STOCK_SIZE;
-            out->hook_prefix_size = aligned ? MSGBUF_DECI_PREFIX_SIZE :
-                                              MSGBUF_SHARED_BT_PREFIX_SIZE;
-            out->hook_pad_size = aligned ? 0U : MSGBUF_SHARED_BT_PAD_SIZE;
-            out->pinned_hook_stock = devkit13 ?
-                fpkg_msgbuf_1360_devkit_code_stock : devkit1200 ?
-                devkit_code_stock : fw1160 ?
-                (devkit1160 ? fpkg_msgbuf_1160_devkit_code_stock :
-                              fpkg_msgbuf_1160_code_stock) : aligned ?
-                fpkg_msgbuf_1200_code_stock : fpkg_msgbuf_13plus_code_stock;
-            out->restore_hook_stock = devkit13 ?
-                fpkg_msgbuf_restore_stock_1360_devkit : devkit1200 ?
-                fpkg_msgbuf_restore_stock_1200_devkit : fw1160 ?
-                (devkit1160 ? fpkg_msgbuf_restore_stock_1160_devkit :
-                              fpkg_msgbuf_restore_stock_1160) : aligned ?
-                fpkg_msgbuf_restore_stock_1200 :
-                fpkg_msgbuf_restore_stock_13plus;
-        }
+        out->publish_size = MSGBUF_NEW_TABLE_PUBLISH_SIZE_1200;
         out->table_pa = out->handler_va + 0x87f00000ULL;
+        out->upload_size = MSGBUF_SHARED_BT_UPLOAD_SIZE;
+        out->body_size = MSGBUF_SHARED_BT_BODY_SIZE;
+        out->hook_stock_size = MSGBUF_SHARED_BT_HOOK_STOCK_SIZE;
+        out->hook_prefix_size = MSGBUF_SHARED_BT_PREFIX_SIZE;
+        out->hook_pad_size = MSGBUF_SHARED_BT_PAD_SIZE;
+        out->pinned_hook_stock = devkit ?
+            fpkg_msgbuf_1360_devkit_code_stock :
+            fpkg_msgbuf_13plus_code_stock;
+        out->restore_hook_stock = devkit ?
+            fpkg_msgbuf_restore_stock_1360_devkit :
+            fpkg_msgbuf_restore_stock_13plus;
         return 1;
     }
     return 0;

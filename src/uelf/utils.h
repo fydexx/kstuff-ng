@@ -7,7 +7,6 @@
 extern uint64_t cr3_phys;
 extern uint64_t trap_frame;
 extern char pcpu[];
-extern char fwver[];
 
 struct dbgregs_snapshot
 {
@@ -22,7 +21,8 @@ _Static_assert(sizeof(struct dbgregs_snapshot) == 64,
 
 extern char dmem[];
 #define DMEM dmem
-#define FWVER ((uint64_t)(uintptr_t)fwver)
+/* 13.60-only build: constant-fold firmware branches across UELF hot paths. */
+#define FWVER UINT64_C(0x1360)
 
 int virt2phys(uint64_t addr, uint64_t* phys, uint64_t* phys_limit);
 int copy_from_kernel(void* dst, uint64_t src, uint64_t sz);

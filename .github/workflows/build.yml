@@ -28,34 +28,10 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential binutils clang-18 lld-18 llvm-18 nasm yasm unzip
 
-      - name: Resolve latest PS5 Payload SDK
+      - name: Install pinned PS5 Payload SDK (v0.50)
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api repos/ps5-payload-dev/sdk/releases/latest > "$RUNNER_TEMP/sdk-release.json"
-          python3 - <<'PY'
-          import json
-          import os
-          import re
-
-          with open(os.path.join(os.environ['RUNNER_TEMP'], 'sdk-release.json'), encoding='utf-8') as source:
-              release = json.load(source)
-          assets = [asset for asset in release['assets'] if asset['name'] == 'ps5-payload-sdk.zip']
-          if len(assets) != 1:
-              raise SystemExit('latest SDK release must contain exactly one ps5-payload-sdk.zip')
-          asset = assets[0]
-          url = asset['browser_download_url']
-          digest = asset.get('digest') or ''
-          if not url.startswith('https://github.com/ps5-payload-dev/sdk/releases/download/'):
-              raise SystemExit('unexpected SDK asset URL')
-          if not re.fullmatch(r'sha256:[0-9a-fA-F]{64}', digest):
-              raise SystemExit('latest SDK asset has no SHA-256 digest')
-          with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as output:
-              output.write(f'SDK_URL={url}\nSDK_SHA256={digest[7:]}\n')
-          print(f"PS5 Payload SDK: {release['tag_name']}")
-          PY
-
-      - name: Install latest PS5 Payload SDK
+          SDK_URL: https://github.com/ps5-payload-dev/sdk/releases/download/v0.50/ps5-payload-sdk.zip
+          SDK_SHA256: 2993a69e52fea04a32bf1753318fc60b3f918ab635bdf946870e7d1849557bb2
         run: |
           curl --fail --location --retry 3 "$SDK_URL" -o "$RUNNER_TEMP/ps5-payload-sdk.zip"
           printf '%s  %s\n' "$SDK_SHA256" "$RUNNER_TEMP/ps5-payload-sdk.zip" | sha256sum --check

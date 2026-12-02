@@ -104,4 +104,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG" dist/kstuff.elf dist/kstuff.elf.sha256 --clobber
+        run: |
+          existing="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
+          if printf '%s\n' "$existing" | grep -Fxq 'kstuff.elf' || \
+             printf '%s\n' "$existing" | grep -Fxq 'kstuff.elf.sha256'; then
+            echo "ERROR: release $TAG already has kstuff.elf or kstuff.elf.sha256; refusing to overwrite published assets." >&2
+            exit 1
+          fi
+          gh release upload "$TAG" dist/kstuff.elf dist/kstuff.elf.sha256

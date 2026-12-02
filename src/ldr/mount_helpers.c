@@ -79,10 +79,71 @@ int build_image_mount_point(const char* file_path, const char* base, char* out) 
     return 0;
 }
 
+struct pending_detach_entry {
+    int active;
+    int lvd;
+    int32_t unit;
+    char path[MAX_PATH];
+};
+
+static struct pending_detach_entry g_pending_detaches[16];
+
+static int detach_backing_device(int lvd, int32_t unit) {
+    int fd = open(lvd ? "/dev/lvdctl" : "/dev/mdctl", O_RDWR);
+    if (fd < 0) return -1;
+    int result;
+    if (lvd) {
+        lvd_ioctl_detach_t request = {0};
+        request.device_id = unit;
+        result = ioctl(fd, SCE_LVD_IOC_DETACH, &request);
+    } else {
+        struct md_ioctl request = {0};
+        request.md_version = MDIOVERSION;
+        request.md_unit = (unsigned)unit;
+        result = ioctl(fd, (unsigned long)MDIOCDETACH, &request);
+    }
+    int error = errno;
+    close(fd);
+    errno = error;
+    return result;
+}
+
+static struct pending_detach_entry* find_pending_detach(const char* path) {
+    for (size_t i = 0; i < sizeof(g_pending_detaches) / sizeof(g_pending_detaches[0]); ++i) {
+        if (g_pending_detaches[i].active && strcmp(g_pending_detaches[i].path, path) == 0)
+            return &g_pending_detaches[i];
+    }
+    return NULL;
+}
+
+static void record_pending_detach(const char* path, int lvd, int32_t unit) {
+    struct pending_detach_entry* slot = find_pending_detach(path);
+    if (!slot) {
+        for (size_t i = 0; i < sizeof(g_pending_detaches) / sizeof(g_pending_detaches[0]); ++i) {
+            if (!g_pending_detaches[i].active) {
+                slot = &g_pending_detaches[i];
+                break;
+            }
+        }
+    }
+    if (!slot || strlen(path) >= sizeof(slot->path)) return;
+    slot->active = 1;
+    slot->lvd = lvd;
+    slot->unit = unit;
+    strcpy(slot->path, path);
+}
+
 int unmount_image(const char* path, const char* fstype) {
     struct statfs sfs;
     if (statfs(path, &sfs) != 0) return -1;
-    if (strcmp(sfs.f_mntonname, path) != 0) return 0;
+    if (strcmp(sfs.f_mntonname, path) != 0) {
+        struct pending_detach_entry* pending = find_pending_detach(path);
+        if (!pending) return 0;
+        if (detach_backing_device(pending->lvd, pending->unit) != 0)
+            return -1;
+        pending->active = 0;
+        return 0;
+    }
     if (strcmp(sfs.f_fstypename, fstype) != 0) {
         errno = EINVAL;
         return -1;
@@ -127,6 +188,12 @@ int unmount_image(const char* path, const char* fstype) {
     }
     int error = errno;
     close(fd);
+    if (result != 0) {
+        record_pending_detach(path, lvd, (int32_t)unit);
+    } else {
+        struct pending_detach_entry* pending = find_pending_detach(path);
+        if (pending) pending->active = 0;
+    }
     errno = error;
     return result;
 }

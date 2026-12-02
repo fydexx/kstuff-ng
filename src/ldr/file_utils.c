@@ -41,9 +41,30 @@ static DIR *open_directory_at(int parent, const char *path) {
     return dir;
 }
 
+static int open_temp_sibling(const char *dst, mode_t mode, char tmp_path[PATH_MAX]) {
+    static unsigned int counter;
+    pid_t pid = getpid();
+    for (unsigned int attempt = 0; attempt < 256; ++attempt) {
+        unsigned int seq = ++counter;
+        int n = snprintf(tmp_path, PATH_MAX, "%s.tmp.%ld.%u",
+                         dst, (long)pid, seq);
+        if (n < 0 || (size_t)n >= PATH_MAX) {
+            errno = ENAMETOOLONG;
+            return -1;
+        }
+        int fd = open(tmp_path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_NONBLOCK, mode);
+        if (fd >= 0) return fd;
+        if (errno != EEXIST) return -1;
+    }
+    errno = EEXIST;
+    return -1;
+}
+
 int copy_file(const char *src, const char *dst) {
     int result = -1, fd_out = -1;
     char *buffer = NULL;
+    char tmp_path[PATH_MAX];
+    int has_tmp = 0;
     struct stat source, target;
     int fd_in = open(src, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
     if (fd_in < 0) return -1;
@@ -52,17 +73,20 @@ int copy_file(const char *src, const char *dst) {
         errno = EINVAL;
         goto out;
     }
-    buffer = malloc(COPY_BUFFER_SIZE);
-    if (!buffer) goto out;
-    fd_out = open(dst, O_WRONLY | O_CREAT | O_NOFOLLOW | O_NONBLOCK,
-                  (source.st_mode & 0777) | 0600);
-    if (fd_out < 0 || fstat(fd_out, &target) != 0) goto out;
-    if (!S_ISREG(target.st_mode) ||
-        (source.st_dev == target.st_dev && source.st_ino == target.st_ino)) {
-        errno = EINVAL;
+    if (lstat(dst, &target) == 0) {
+        if (!S_ISREG(target.st_mode) ||
+            (source.st_dev == target.st_dev && source.st_ino == target.st_ino)) {
+            errno = EINVAL;
+            goto out;
+        }
+    } else if (errno != ENOENT) {
         goto out;
     }
-    if (ftruncate(fd_out, 0) != 0) goto out;
+    buffer = malloc(COPY_BUFFER_SIZE);
+    if (!buffer) goto out;
+    fd_out = open_temp_sibling(dst, (source.st_mode & 0777) | 0600, tmp_path);
+    if (fd_out < 0) goto out;
+    has_tmp = 1;
 
     /* Synchronous I/O keeps ownership of the buffer local, including errors. */
     off_t remaining = source.st_size;
@@ -84,12 +108,20 @@ int copy_file(const char *src, const char *dst) {
         }
         remaining -= count;
     }
+    if (close(fd_out) != 0) {
+        fd_out = -1;
+        goto out;
+    }
+    fd_out = -1;
+    if (rename(tmp_path, dst) != 0) goto out;
+    has_tmp = 0;
     result = 0;
 out:;
     int saved_errno = errno;
     free(buffer);
     close(fd_in);
-    if (fd_out >= 0 && close(fd_out) != 0 && result == 0) return -1;
+    if (fd_out >= 0) close(fd_out);
+    if (has_tmp) unlink(tmp_path);
     if (result != 0) errno = saved_errno;
     return result;
 }
@@ -133,6 +165,50 @@ out:
     return close_directory(dir, result);
 }
 
+static int is_same_or_child_path(const char *parent, const char *candidate) {
+    size_t length = strlen(parent);
+    return !strncmp(parent, candidate, length) &&
+           (parent[length - 1] == '/' || candidate[length] == '/' ||
+            candidate[length] == '\0');
+}
+
+static int resolve_target_path_before_mkdir(const char *target_input,
+                                            char resolved[PATH_MAX]) {
+    struct stat st;
+    if (lstat(target_input, &st) == 0) {
+        if (!S_ISDIR(st.st_mode)) { errno = ENOTDIR; return -1; }
+        return realpath(target_input, resolved) ? 0 : -1;
+    }
+    if (errno != ENOENT) return -1;
+
+    char parent_input[PATH_MAX], parent_real[PATH_MAX];
+    const char *slash = strrchr(target_input, '/');
+    const char *leaf;
+    if (!slash) {
+        strcpy(parent_input, ".");
+        leaf = target_input;
+    } else if (slash == target_input) {
+        strcpy(parent_input, "/");
+        leaf = slash + 1;
+    } else {
+        size_t parent_len = (size_t)(slash - target_input);
+        if (parent_len >= sizeof(parent_input)) {
+            errno = ENAMETOOLONG;
+            return -1;
+        }
+        memcpy(parent_input, target_input, parent_len);
+        parent_input[parent_len] = '\0';
+        leaf = slash + 1;
+    }
+    if (!realpath(parent_input, parent_real)) return -1;
+    if (!*leaf) {
+        if (strlen(parent_real) >= PATH_MAX) { errno = ENAMETOOLONG; return -1; }
+        strcpy(resolved, parent_real);
+        return 0;
+    }
+    return join_path(resolved, PATH_MAX, parent_real, leaf);
+}
+
 int copy_dir(const char *src, const char *dst) {
     char source_input[PATH_MAX], target_input[PATH_MAX];
     char source_path[PATH_MAX], target_path[PATH_MAX];
@@ -142,14 +218,16 @@ int copy_dir(const char *src, const char *dst) {
     if (lstat(source_input, &st) != 0) return -1;
     if (!S_ISDIR(st.st_mode)) { errno = ENOTDIR; return -1; }
     if (!realpath(source_input, source_path)) return -1;
+    if (resolve_target_path_before_mkdir(target_input, target_path) != 0) return -1;
+    if (is_same_or_child_path(source_path, target_path)) {
+        errno = EINVAL;
+        return -1;
+    }
     if (mkdir(target_input, 0755) != 0 && errno != EEXIST) return -1;
     if (lstat(target_input, &st) != 0) return -1;
     if (!S_ISDIR(st.st_mode)) { errno = ENOTDIR; return -1; }
     if (!realpath(target_input, target_path)) return -1;
-    size_t length = strlen(source_path);
-    if (!strncmp(source_path, target_path, length) &&
-        (source_path[length - 1] == '/' || target_path[length] == '/' ||
-         target_path[length] == '\0')) {
+    if (is_same_or_child_path(source_path, target_path)) {
         errno = EINVAL;
         return -1;
     }

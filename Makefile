@@ -29,8 +29,8 @@ FORCE:
 
 $(BUILD_CONFIG): FORCE
 	@tmp="$@.tmp"; \
-	printf 'KSTUFF_OBS=%s\nFPKG_FW_14_PLUS=%s\nFPKG_RESUME_TIMEOUT_US=%s\nCFLAGS=%s\nCPPFLAGS=%s\nUELF_OPT=%s\nUELF_ARCH=%s\nBEARSSL_CC=%s\n' \
-		"$(KSTUFF_OBS)" "$(FPKG_FW_14_PLUS)" "$(FPKG_RESUME_TIMEOUT_US)" "$(CFLAGS)" "$(CPPFLAGS)" "$(UELF_OPT)" "$(UELF_ARCH)" "$(BEARSSL_CC)" > "$$tmp"; \
+	printf 'KSTUFF_OBS=%s\nFPKG_FW_14_PLUS=%s\nFPKG_RESUME_TIMEOUT_US=%s\nCFLAGS=%s\nCPPFLAGS=%s\nUELF_OPT=%s\nUELF_ARCH=%s\n' \
+		"$(KSTUFF_OBS)" "$(FPKG_FW_14_PLUS)" "$(FPKG_RESUME_TIMEOUT_US)" "$(CFLAGS)" "$(CPPFLAGS)" "$(UELF_OPT)" "$(UELF_ARCH)" > "$$tmp"; \
 	if test -f "$@" && cmp -s "$$tmp" "$@"; then rm -f "$$tmp"; else mv "$$tmp" "$@"; fi
  
 SRC := $(shell find src -name '*.c' -not -path 'src/uelf/*' -not -name 'dbg_impl.c')
@@ -145,12 +145,12 @@ modules:
 	@mkdir -p $(MODULE)
 	@rc=0; \
 	if [ ! -f "$(BEARSSL_SENTINEL)" ]; then \
-	  echo "  module: $(BEARSSL) not populated, trying submodule..."; \
-	  if ! $(GIT) submodule update --init --recursive --force --depth 1 "$(BEARSSL)" 2>/dev/null; then \
-	    if [ -e "$(BEARSSL)" ] && { [ ! -d "$(BEARSSL)" ] || [ -n "$$(ls -A "$(BEARSSL)" 2>/dev/null)" ]; }; then \
-	      echo "  module: ERROR -- $(BEARSSL) exists and is not empty; refusing to overwrite local files."; \
-	      rc=1; \
-	    else \
+	  if [ -e "$(BEARSSL)" ] && { [ ! -d "$(BEARSSL)" ] || [ -n "$$(ls -A "$(BEARSSL)" 2>/dev/null)" ]; }; then \
+	    echo "  module: ERROR -- $(BEARSSL) exists and is not empty; refusing to overwrite local files."; \
+	    rc=1; \
+	  else \
+	    echo "  module: $(BEARSSL) not populated, trying submodule..."; \
+	    if ! $(GIT) submodule update --init --recursive --depth 1 "$(BEARSSL)" 2>/dev/null; then \
 	      echo "  module: submodule failed / not registered, cloning $(BEARSSL_URL)..."; \
 	      tmp="$(BEARSSL).tmp.$$$$"; \
 	      rm -rf "$$tmp"; \
@@ -162,20 +162,20 @@ modules:
 	      fi; \
 	      rm -rf "$$tmp"; \
 	    fi; \
-	  fi; \
-	  if [ ! -f "$(BEARSSL_SENTINEL)" ]; then \
-	    echo "  module: ERROR -- $(BEARSSL) still not populated."; \
-	    echo "  module:   check network access or set BEARSSL_URL="; \
-	    rc=1; \
+	    if [ ! -f "$(BEARSSL_SENTINEL)" ]; then \
+	      echo "  module: ERROR -- $(BEARSSL) still not populated."; \
+	      echo "  module:   check network access or set BEARSSL_URL="; \
+	      rc=1; \
+	    fi; \
 	  fi; \
 	fi; \
 	if [ ! -f "$(ISAL_SENTINEL)" ]; then \
-	  echo "  module: $(ISA_L) not populated, trying submodule..."; \
-	  if ! $(GIT) submodule update --init --recursive --force --depth 1 "$(ISA_L)" 2>/dev/null; then \
-	    if [ -e "$(ISA_L)" ] && { [ ! -d "$(ISA_L)" ] || [ -n "$$(ls -A "$(ISA_L)" 2>/dev/null)" ]; }; then \
-	      echo "  module: ERROR -- $(ISA_L) exists and is not empty; refusing to overwrite local files."; \
-	      rc=1; \
-	    else \
+	  if [ -e "$(ISA_L)" ] && { [ ! -d "$(ISA_L)" ] || [ -n "$$(ls -A "$(ISA_L)" 2>/dev/null)" ]; }; then \
+	    echo "  module: ERROR -- $(ISA_L) exists and is not empty; refusing to overwrite local files."; \
+	    rc=1; \
+	  else \
+	    echo "  module: $(ISA_L) not populated, trying submodule..."; \
+	    if ! $(GIT) submodule update --init --recursive --depth 1 "$(ISA_L)" 2>/dev/null; then \
 	      echo "  module: submodule failed / not registered, cloning $(ISAL_URL)..."; \
 	      tmp="$(ISA_L).tmp.$$$$"; \
 	      rm -rf "$$tmp"; \
@@ -187,30 +187,39 @@ modules:
 	      fi; \
 	      rm -rf "$$tmp"; \
 	    fi; \
-	  fi; \
-	  if [ ! -f "$(ISAL_SENTINEL)" ]; then \
-	    echo "  module: ERROR -- $(ISA_L) still not populated."; \
-	    echo "  module:   check network access or set ISAL_URL="; \
-	    rc=1; \
+	    if [ ! -f "$(ISAL_SENTINEL)" ]; then \
+	      echo "  module: ERROR -- $(ISA_L) still not populated."; \
+	      echo "  module:   check network access or set ISAL_URL="; \
+	      rc=1; \
+	    fi; \
 	  fi; \
 	fi; \
 	exit $$rc
 
-BEARSSL_LIB  := $(BEARSSL)/build/libbearssl.a
-BEARSSL_SRCS := $(wildcard $(BEARSSL)/src/*.c $(BEARSSL)/src/*/*.c)
-BEARSSL_DIRS := $(sort $(dir $(BEARSSL_SRCS)))
-BEARSSL_DEPS := $(MODULE)/overrides.h $(BUILD_CONFIG) $(BEARSSL_SRCS) $(BEARSSL_DIRS) \
-                $(wildcard $(BEARSSL)/inc/*.h $(BEARSSL)/src/*.h $(BEARSSL)/src/*/*.h)
-BEARSSL_CC   := $(HOSTCC) -nostdlib -nostdinc -isystem $(BSD_HDRS) -O3 -march=znver2 -mgeneral-regs-only -g \
-                -ffreestanding -ffunction-sections -fdata-sections -fvisibility=hidden \
-                -include "$(abspath $(MODULE)/overrides.h)"
+BEARSSL_LIB   := $(BEARSSL)/build/libbearssl.a
+BEARSSL_STATE := $(BEARSSL)/build/.bearssl-state
+BEARSSL_SRCS  := $(wildcard $(BEARSSL)/src/*.c $(BEARSSL)/src/*/*.c)
+BEARSSL_DEPS  := $(BEARSSL_STATE) $(MODULE)/overrides.h $(BEARSSL_SRCS) \
+                 $(wildcard $(BEARSSL)/inc/*.h $(BEARSSL)/src/*.h $(BEARSSL)/src/*/*.h)
+BEARSSL_CC    := $(HOSTCC) -nostdlib -nostdinc -isystem $(BSD_HDRS) -O3 -march=znver2 -mgeneral-regs-only -g \
+                 -ffreestanding -ffunction-sections -fdata-sections -fvisibility=hidden \
+                 -include "$(abspath $(MODULE)/overrides.h)"
+
+$(BEARSSL_STATE): FORCE | modules
+	@test -f $(BEARSSL)/src/ssl/ssl_engine.c || \
+	  { echo "module/BearSSL is not populated; run: make modules"; exit 1; }
+	@mkdir -p $(BEARSSL)/build
+	@tmp="$@.tmp.$$$$"; \
+	{ printf 'BEARSSL_CC=%s\n' "$(BEARSSL_CC)"; \
+	  find "$(BEARSSL)/src" -type f -name '*.c' | sort; } > "$$tmp"; \
+	if test -f "$@" && cmp -s "$$tmp" "$@"; then rm -f "$$tmp"; else mv -f "$$tmp" "$@"; fi
 
 $(BEARSSL_LIB): $(BEARSSL_DEPS) | modules
 	@test -f $(BEARSSL)/src/ssl/ssl_engine.c || \
 	  { echo "module/BearSSL is not populated; run: make modules"; exit 1; }
 	@mkdir -p $(BEARSSL)/build/obj
 	@force_rebuild=0; \
-	if [ ! -f "$@" ] || [ "$(MODULE)/overrides.h" -nt "$@" ] || [ "$(BUILD_CONFIG)" -nt "$@" ] || \
+	if [ ! -f "$@" ] || [ "$(MODULE)/overrides.h" -nt "$@" ] || [ "$(BEARSSL_STATE)" -nt "$@" ] || \
 	   [ -n "$$(find "$(BEARSSL)/inc" "$(BEARSSL)/src" -type f -name '*.h' -newer "$@" -print -quit 2>/dev/null)" ]; then \
 	  force_rebuild=1; \
 	  rm -rf "$(BEARSSL)/build/obj"; \
@@ -233,12 +242,15 @@ $(BEARSSL_LIB): $(BEARSSL_DEPS) | modules
 	      }; \
 	    fi; \
 	  done' sh "$$force_rebuild" {} +
-	@obj_list="$(BEARSSL)/build/.objects.list"; \
+	@set -e; \
+	obj_list="$(BEARSSL)/build/.objects.list.$$$$"; \
+	tmp_ar="$@.tmp.$$$$"; \
+	trap 'rm -f "$$obj_list" "$$tmp_ar"' EXIT; \
 	find "$(BEARSSL)/src" -type f -name '*.c' | sort | sed 's|^$(BEARSSL)/src/|$(BEARSSL)/build/obj/|; s|\.c$$|.o|' > "$$obj_list"; \
 	echo "  bearssl: $$(wc -l < "$$obj_list" | tr -d ' ') objects total"; \
-	rm -f "$@"; \
-	xargs $(HOSTAR) crs "$@" < "$$obj_list"; \
-	rm -f "$$obj_list"
+	rm -f "$$tmp_ar"; \
+	xargs $(HOSTAR) crs "$$tmp_ar" < "$$obj_list"; \
+	mv -f "$$tmp_ar" "$@"
 
 ISAL_OBJDIR := $(ISA_L)/bin/ps5-zen2-minimal
 ISAL_LIB    := $(ISA_L)/bin/isa-l_crypto.a
@@ -306,7 +318,7 @@ clean:
 	rm -f $(BUILD_CONFIG)
 	rm -rf $(FPKG_BUILD)
 	rm -rf $(ISAL_OBJDIR) $(ISAL_LIB)
-	rm -rf $(BEARSSL)/build/obj $(BEARSSL_LIB)
+	rm -rf $(BEARSSL)/build/obj $(BEARSSL_LIB) $(BEARSSL_STATE)
 
 .PHONY: all clean modules
 
